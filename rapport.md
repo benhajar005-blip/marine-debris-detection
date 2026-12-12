@@ -147,10 +147,57 @@ Points observés :
 
 Matrices de confusion (dans le zip) : `results/{raw,clahe,wb}/confusion_matrix_normalized.png`.
 
-## 8. Limites et perspectives
+## 8. Bonus : généralisation sur un jeu externe
 
-- **Limite principale** : le test ne porte que sur UPP ; une étude de généralisation sur un
-  troisième jeu (UW-Garbage-Debris) est le bonus prévu et reste à faire.
+### 8.1 Le jeu suggéré est inexploitable
+
+Le jeu annoncé comme troisième jeu (UW-Garbage-Debris, Kaggle
+`siddharth2305ego/underwater-garbagedebris`) a été téléchargé puis vérifié par empreinte
+MD5 : il est **intégralement contenu dans notre dataset fusionné** (3628/3628 images
+d'entraînement, 1001/1001 de validation et 501/501 de test identiques — même source
+Roboflow). L'utiliser reviendrait à retester sur nos propres données.
+
+### 8.2 Jeu retenu : `shivamb/underwater-trash-detection`
+
+| | |
+|---|---|
+| Source | Kaggle `shivamb/underwater-trash-detection` (2021) |
+| Contenu | 7 684 images de vidéos ROV (480×360), classes `bio` / `plastic` / `rov` |
+| Conversion | seule `plastic` (leur id 0 = notre classe 0) conservée ; `bio` et `rov` deviennent du fond |
+| Test utilisé | 1 144 images, **937 boîtes plastic**, 286 images sans déchet |
+| Indépendance | vérifiée par MD5 : 7 images sur 1 144 (0,6 %) partagées avec notre dataset |
+
+Protocole identique à l'étude principale : chaque modèle évalué sur la variante
+correspondante du jeu externe (`src/bonus_prepare.py`, `src/bonus_eval.py`).
+
+### 8.3 Résultats
+
+| variante | mAP50 | mAP50-95 | Precision | Recall |
+|---|---|---|---|---|
+| brut | 0.5103 | 0.1927 | 0.6480 | 0.4653 |
+| CLAHE | 0.5432 | 0.2168 | 0.6609 | 0.4950 |
+| **balance des blancs** | **0.5672** | **0.2235** | **0.6676** | **0.5080** |
+
+### 8.4 Analyse
+
+1. **Chute absolue attendue** : 0.67 → 0.51-0.57 mAP50. Le décalage de domaine est réel
+   (caméra ROV, résolution faible, taxonomie réduite à une classe).
+2. **Le classement s'inverse** : sur ce jeu externe, la balance des blancs est la meilleure
+   variante (+5.7 points de mAP50 sur le brut) alors qu'elle était la moins bonne sur notre
+   test interne (−2 points). La CLAHE passe aussi de « neutre » à +3.3 points.
+3. **Interprétation** : les modèles entraînés sur images améliorées transfèrent mieux vers
+   un domaine plus dégradé et dominé par le bleu ; sur notre test, proche de la
+   distribution d'entraînement, l'avantage disparaît. **L'effet du prétraitement dépend du
+   décalage entre entraînement et déploiement** — ni universellement utile, ni
+   universellement nuisible.
+
+Limites du bonus : une seule classe évaluée (plastic), images de vidéo corrélées,
+échantillon de 1 144 images.
+
+## 9. Limites et perspectives
+
+- Le test principal ne porte que sur UPP ; le bonus (section 8) ouvre un jeu externe mais
+  sur une seule classe — étendre à 7 classes demanderait un jeu externe annoté en matière.
 - Une seule seed : les écarts < 1 point ne sont pas séparés du bruit d'entraînement ; une
   moyenne sur 3 seeds rendrait la conclusion plus solide.
 - Seuls deux prétraitements classiques testés ; une approche apprise (autoencodeur de
@@ -158,7 +205,7 @@ Matrices de confusion (dans le zip) : `results/{raw,clahe,wb}/confusion_matrix_n
 - Le modèle est léger (YOLOv8n) : une version plus grande (s/m) pourrait exploiter
   davantage le prétraitement.
 
-## 9. Conclusion
+## 10. Conclusion
 
 Une chaîne complète de détection de déchets marins a été construite : fusion de deux datasets
 publics, 7 classes de matière, YOLOv8n entraîné trois fois dans des conditions strictement
@@ -168,7 +215,9 @@ comparables (même seed, mêmes hyperparamètres) sur images brutes, CLAHE et ba
 détection automatique des déchets dans notre protocole.** La CLAHE est neutre (±0.1 point de
 mAP50), la balance des blancs est négative (−2 points), bien que certaines classes y gagnent.
 Le prétraitement n'est pas un bonus gratuit : il déplace les performances d'une classe à
-l'autre sans améliorer le global.
+l'autre sans améliorer le global. **Le bonus nuance ce verdict** : sur un jeu externe plus
+dégradé, le classement s'inverse et les deux prétraitements deviennent favorables — leur
+valeur dépend du décalage de domaine attendu en déploiement.
 
 ---
 
@@ -176,7 +225,8 @@ l'autre sans améliorer le global.
 
 - Notebook Kaggle : `kaggle.ipynb` (exécution de bout en bout, GPU T4)
 - Scripts : `src/merge.py`, `src/preprocess.py`, `src/train.py`, `src/evaluate.py`,
-  `src/figures.py`, `src/predict_compare.py`
-- Résultats : `results/summary.csv`, poids `results/*/weights/best.pt`, figures de ce rapport
+  `src/figures.py`, `src/predict_compare.py`, `src/bonus_prepare.py`, `src/bonus_eval.py`
+- Résultats : `results/summary.csv`, `results/bonus_summary.csv`,
+  poids `results/*/weights/best.pt`, figures de ce rapport
 - Commandes locales : `python src/evaluate.py`, `python src/figures.py`,
-  `python src/predict_compare.py`
+  `python src/predict_compare.py`, `python src/bonus_prepare.py && python src/bonus_eval.py`
