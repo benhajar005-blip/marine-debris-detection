@@ -32,3 +32,5 @@ __pycache__/
 *.toc
 *.lof
 *.lot
+
+!rapport.pdf
