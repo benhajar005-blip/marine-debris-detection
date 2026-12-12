@@ -1,0 +1,24 @@
+# données trop lourdes (regénérables par src/merge.py + src/preprocess.py)
+data/
+runs/
+
+# archives
+*.zip
+
+# secrets
+kaggle.json
+*.bak
+
+# cours (ne pas publier)
+*.pdf
+
+# poids doublons à la racine (ceux de results/ sont versionnés)
+/clahe/
+/raw/
+
+# python
+__pycache__/
+*.pyc
+
+# poids pré-entraînés téléchargés
+/yolov8n.pt
