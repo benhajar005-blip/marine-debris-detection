@@ -22,3 +22,13 @@ __pycache__/
 
 # poids pré-entraînés téléchargés
 /yolov8n.pt
+
+# latex
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.lof
+*.lot

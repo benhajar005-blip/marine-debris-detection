@@ -1,0 +1,585 @@
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\setlength{\emergencystretch}{5em}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black!70!blue,
+  urlcolor=blue!60!black,
+  pdftitle={Detection de dechets marins en images sous-marines},
+  pdfauthor={Hajar Benlemlih},
+}
+
+\captionsetup{font=small, labelfont={bf,color=black!70!blue}}
+
+% ============================================================
+% Page de garde -- personnalisez etablissement / tuteur si besoin
+% ============================================================
+\begin{document}
+
+\begin{titlepage}
+  \begin{center}
+    {\Large\bfseries Vision par Ordinateur}\\[4mm]
+    {\large Projet de semestre -- Sujet 2}\\[10mm]
+
+    {\LARGE\bfseries Détection et classification\\[2mm]
+    de déchets marins en images sous-marines}\\[4mm]
+    {\large Étude de l'effet de deux prétraitements
+    (CLAHE et balance des blancs) sur la détection}\\[16mm]
+
+    \begin{minipage}{0.7\linewidth}
+      \centering
+      {\large
+      Par \\[3mm]
+      \textbf{Hajar Benlemlih}\\[6mm]
+      Année universitaire 2026--2027}
+    \end{minipage}
+
+    \vfill
+    {\large \today}
+  \end{center}
+\end{titlepage}
+
+% ============================================================
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+
+Les images sous-marines sont dégradées par l'absorption de la lumière et la
+turbidité : dominante bleu-vert, faible contraste. Ce projet mesure
+rigoureusement si l'amélioration de l'image améliore \emph{vraiment} la
+détection automatique de déchets. Deux prétraitements classiques --- la CLAHE
+et la balance des blancs (gray-world) --- ont été appliqués à un dataset
+fusionné (TrashCan + Underwater Plastic Pollution, 7~classes de matière,
+9~636 images d'entraînement). Le même modèle, YOLOv8n, a été entraîné trois
+fois (images brutes, CLAHE, balance des blancs) avec une seed fixe et des
+hyperparamètres identiques, puis évalué sur le même jeu de test (501 images).
+
+Sur le jeu de test interne, la CLAHE est neutre (mAP50 0,676 contre 0,675 au
+brut) et la balance des blancs dégrade les performances (0,655). Sur un jeu
+externe indépendant (1~144 images, bonus), le classement s'inverse : la
+balance des blancs devient la meilleure variante (0,567 contre 0,510 au brut).
+\textbf{L'effet du prétraitement dépend donc du décalage entre entraînement et
+déploiement} : il n'est ni universellement utile, ni universellement nuisible.
+
+\vspace{3mm}
+\noindent\textbf{Mots-clés :} détection d'objets, YOLOv8, CLAHE, balance des
+blancs, imagerie sous-marine, déchets marins, généralisation.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Underwater images are degraded by light absorption and turbidity (blue-green
+cast, low contrast). This project rigorously tests whether image enhancement
+actually improves automatic marine-debris detection. Two classic preprocessing
+methods --- CLAHE and gray-world white balance --- are applied to a merged
+dataset (TrashCan + Underwater Plastic Pollution; 7 material classes; 9{,}636
+training images). The same YOLOv8n model is trained three times (raw, CLAHE,
+white balance) with a fixed seed and identical hyperparameters, then evaluated
+on the same test set (501 images).
+
+On the internal test set, CLAHE is neutral (mAP50 0.676 vs 0.675 for raw) and
+white balance degrades performance (0.655). On an independent external dataset
+(1{,}144 images; bonus section), the ranking inverts: white balance becomes
+the best variant (0.567 vs 0.510 for raw). \textbf{The effect of preprocessing
+therefore depends on the train/deployment domain gap} --- it is neither
+universally helpful nor universally harmful.
+
+\vspace{3mm}
+\noindent\textbf{Keywords:} object detection, YOLOv8, CLAHE, white balance,
+underwater imaging, marine debris, generalization.
+
+% ============================================================
+\tableofcontents
+\listoffigures
+\listoftables
+
+% ============================================================
+\chapter{Introduction générale}
+
+\section{Contexte}
+
+La pollution marine est un enjeu écologique majeur : une part importante des
+déchets plastiques finit immergée, où elle est hors de vue et mal quantifiée.
+La surveillance par plongeurs est coûteuse et mal adaptée aux grandes
+profondeurs ou aux eaux turbides. La détection automatique à partir d'images
+sous-marines permettrait de localiser et quantifier cette pollution à grande
+échelle, en particulier à bord de véhicules sous-marins téléguidés (ROV).
+
+Or, l'imagerie sous-marine est intrinsèquement dégradée : l'absorption de la
+lumière augmente avec la profondeur et de façon sélective selon les longueurs
+d'onde (dominante bleu-vert), tandis que la turbidité réduit le contraste.
+Une question simple se pose : \emph{l'amélioration de l'image
+améliore-t-elle la détection automatique des déchets~?}
+
+\section{Objectifs}
+
+Le projet répond au sujet 2 du cours, qui impose trois volets :
+
+\begin{enumerate}
+  \item choisir et justifier un modèle de détection d'objets ;
+  \item mettre en œuvre deux prétraitements distincts ;
+  \item entraîner le \emph{même} modèle sur trois jeux d'images (brut,
+        méthode~1, méthode~2) et comparer les résultats.
+\end{enumerate}
+
+Le sujet recommande en outre l'analyse qualitative des résultats (XAI) et
+propose, en bonus, un test de généralisation sur un troisième jeu de données.
+
+\section{Plan du rapport}
+
+Le chapitre~\ref{chap:data} présente les données, leur fusion et les deux
+prétraitements. Le chapitre~\ref{chap:method} justifie le modèle choisi et
+décrit le protocole expérimental. Le chapitre~\ref{chap:results} expose les
+résultats sur le jeu de test interne, avec l'analyse par classe et
+l'analyse qualitative. Le chapitre~\ref{chap:bonus} présente le test de
+généralisation sur un jeu externe. Le chapitre~\ref{chap:limits} discute les
+limites, avant la conclusion générale.
+
+% ============================================================
+\chapter{Données et prétraitements}
+\label{chap:data}
+
+\section{Jeux de données}
+\label{sec:datasets}
+
+Deux datasets publics ont été fusionnés en un seul jeu au format YOLO
+(Table~\ref{tab:datasets}) :
+
+\begin{itemize}
+  \item \textbf{TrashCan 1.0} \cite{trashcan,kaggle_trashcan} : 7~212 images
+        annotées en segmentation d'instances, issues des vidéos ROV de la
+        bibliothèque J-EDI (JAMSTEC) ; nous utilisons la version
+        \emph{material} (déchets classés par matière) ;
+  \item \textbf{Underwater Plastic Pollution Detection}
+        \cite{kaggle_upp} : images sous-marines annotées au format YOLO.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Dataset fusionné (7 classes de matière).}
+  \label{tab:datasets}
+  \begin{tabular}{lcc}
+    \toprule
+    Split & Images & Origine \\
+    \midrule
+    train & 9~636 & TrashCan train + UPP train \\
+    val   & 2~205 & TrashCan val + UPP valid \\
+    test  & 501   & UPP test uniquement \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Taxonomie et harmonisation}
+
+Les annotations des deux sources ont été harmonisées en \textbf{7 classes de
+matière} : \texttt{plastic}, \texttt{metal}, \texttt{fabric},
+\texttt{fishing\_gear}, \texttt{paper}, \texttt{rubber}, \texttt{other}.
+Chaque classe source est mappée vers la matière correspondante ; les classes
+animales, plantes et ROV de TrashCan sont abandonnées et deviennent du fond,
+soit des négatifs pour le détecteur.
+
+\section{Limites des données}
+
+\begin{itemize}
+  \item le jeu de test ne contient que des images UPP : la généralisation à
+        TrashCan n'est pas mesurée sur le test ;
+  \item déséquilibre fort des classes (dans le test : 1~129 instances
+        \texttt{plastic} contre 267 \texttt{metal}) ;
+  \item hétérogénéité des deux sources (qualité, taille, style
+        d'annotation) ;
+  \item certaines images sont très turbides ou mal éclairées --- c'est
+        précisément le cas d'étude.
+\end{itemize}
+
+\section{Prétraitements}
+\label{sec:preprocess}
+
+Le cœur du projet porte sur deux méthodes d'amélioration d'image, appliquées
+\emph{sans changer la géométrie} : les labels sont recopiés à l'identique.
+
+\subsection{CLAHE}
+
+La CLAHE (\emph{Contrast Limited Adaptive Histogram Equalization})
+\cite{clahe} augmente le contraste localement, avec une limitation des
+artefacts (\texttt{clipLimit} = 3,0, grille 8$\times$8). Elle est calculée
+sur le canal~L de l'espace LAB, ce qui évite de faire dériver les couleurs.
+Elle cible les zones sombres et les halos typiques de l'imagerie sous-marine.
+
+\subsection{Balance des blancs (gray-world)}
+
+L'hypothèse \emph{gray-world} \cite{grayworld} suppose que la moyenne des
+trois canaux doit être grise : les moyennes sont égalisées, ce qui corrige la
+dominante bleutée des images prises en profondeur.
+
+\subsection{Justification du choix}
+
+Ce sont les deux méthodes classiques et rapides citées par le sujet ; elles
+ciblent les deux défauts principaux (contraste faible, dominante de couleur).
+Une égalisation d'histogramme globale a été écartée, plus agressive et
+propice aux artefacts. La figure~\ref{fig:montage} illustre l'effet des deux
+méthodes.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{results/preprocess_montage.jpg}
+  \caption{Colonnes : brut $|$ CLAHE $|$ balance des blancs. Les deux
+  prétraitements relèvent le contraste et réduisent la dominante bleue, sans
+  modifier la géométrie des images.}
+  \label{fig:montage}
+\end{figure}
+
+\section{Augmentation de données}
+
+L'augmentation est celle proposée par défaut par Ultralytics (mosaic,
+retournement horizontal, jitter HSV), appliquée \emph{uniquement} sur le
+split d'entraînement. Elle est identique dans les trois conditions, ce qui
+préserve la comparabilité.
+
+% ============================================================
+\chapter{Modèle et protocole expérimental}
+\label{chap:method}
+
+\section{Modèle choisi : YOLOv8n}
+
+Nous utilisons \textbf{YOLOv8n} \cite{ultralytics,yolo}, la variante la plus
+légère de la famille YOLOv8 (3,1~M paramètres, 8,6~GFLOPs à 640~px).
+
+Justification : architecture récente et état de l'art en détection temps réel,
+pré-entraînée sur COCO (transfert d'apprentissage), suffisamment légère pour
+être entraînable sur GPU Kaggle (T4) en une quarantaine de minutes par
+variante, et suffisamment puissante pour une preuve de concept. Le même
+modèle --- exactement identique --- est entraîné dans les trois conditions.
+
+\section{Protocole expérimental}
+
+\begin{itemize}
+  \item \textbf{3 entraînements} : \texttt{raw}, \texttt{clahe},
+        \texttt{wb} --- même modèle, mêmes hyperparamètres ;
+  \item 30 époques, image 640, batch 16, patience 20 ;
+  \item \textbf{seed fixe à 0} dans les trois cas : même initialisation,
+        même ordre des données --- la comparaison est honnête ;
+  \item évaluation sur le \emph{même} jeu de test (501 images) :
+        mAP50, mAP50-95, precision, recall, et mAP50 par classe ;
+  \item chaque modèle est évalué sur la variante correspondante du test
+        (le modèle CLAHE sur les images CLAHE, etc.), ce qui reproduit les
+        conditions d'usage de chaque modèle.
+\end{itemize}
+
+\section{Chaîne logicielle}
+
+Tout est exécutable de bout en bout dans un notebook Kaggle auto-suffisant
+(les scripts \texttt{src/*.py} sont écrits par des cellules
+\texttt{\%\%writefile}).
+
+La chaîne comporte la fusion des données (\texttt{merge.py}), la génération
+des variantes (\texttt{preprocess.py}), l'entraînement (\texttt{train.py}),
+l'évaluation (\texttt{evaluate.py}) et les figures (\texttt{figures.py},
+\texttt{predict\_compare.py}). Le bonus s'appuie sur \texttt{bonus\_prepare.py}
+et \texttt{bonus\_eval.py}. Les poids entraînés et les résultats sont
+versionnés dans le dépôt GitHub du projet.
+
+% ============================================================
+\chapter{Résultats sur le jeu de test interne}
+\label{chap:results}
+
+\section{Résultat global}
+
+Le tableau~\ref{tab:global} donne les métriques sur le jeu de test (501
+images), et la figure~\ref{fig:comparison} les compare visuellement.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Évaluation sur le jeu de test interne (501 images).}
+  \label{tab:global}
+  \begin{tabular}{lcccc}
+    \toprule
+    Variante & mAP50 & mAP50-95 & Precision & Recall \\
+    \midrule
+    brut               & 0,6745 & 0,4261 & \textbf{0,7013} & 0,6214 \\
+    CLAHE              & \textbf{0,6756} & \textbf{0,4325} & 0,6516 & \textbf{0,6393} \\
+    balance des blancs & 0,6550 & 0,4133 & 0,6538 & 0,6179 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{results/comparison.png}
+  \caption{Gauche : les quatre métriques sur le jeu de test. Droite :
+  courbes d'apprentissage (mAP50 en validation) des trois entraînements.}
+  \label{fig:comparison}
+\end{figure}
+
+\section{Résultats par classe}
+
+Le tableau~\ref{tab:perclass} détaille le mAP50 pour chaque classe (la
+classe \texttt{other} n'a pas assez d'instances dans le test pour être
+fiable).
+
+\begin{table}[htbp]
+  \centering
+  \caption{mAP50 par classe sur le jeu de test interne.}
+  \label{tab:perclass}
+  \begin{tabular}{lccc}
+    \toprule
+    Classe & brut & CLAHE & balance des blancs \\
+    \midrule
+    plastic       & 0,7847 & 0,7615 & \textbf{0,7870} \\
+    metal         & 0,2822 & 0,2846 & \textbf{0,3764} \\
+    fabric        & \textbf{0,7327} & 0,6879 & 0,6401 \\
+    fishing\_gear & 0,7436 & \textbf{0,7965} & 0,7034 \\
+    paper         & \textbf{0,6830} & 0,6668 & 0,6268 \\
+    rubber        & 0,8209 & \textbf{0,8566} & 0,7961 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Analyse}
+\label{sec:analysis}
+
+\begin{enumerate}
+  \item \textbf{CLAHE $\approx$ brut.} L'écart global est de l'ordre de
+        0,001 en mAP50 (0,6756 contre 0,6745) et de +0,006 en mAP50-95 :
+        aucune différence pratique. La CLAHE améliore légèrement le rappel
+        (0,639 contre 0,621) et le \texttt{fishing\_gear} (+5 points), mais
+        dégrade \texttt{fabric} ($-4,5$) et \texttt{plastic} ($-2$). Le
+        prétraitement ne nuit pas, mais n'apporte rien de mesurable
+        globalement.
+  \item \textbf{La balance des blancs dégrade} : $-2$ points de mAP50 et
+        $-1,3$ de mAP50-95. Elle aide marginalement les classes rares à
+        dominante colorée (\texttt{metal} +9 points) mais fait chuter
+        \texttt{fabric} ($-9$), \texttt{fishing\_gear} ($-4$) et
+        \texttt{rubber} ($-2,5$). L'égalisation des canaux supprime des
+        indices colorés que le modèle utilisait.
+  \item \textbf{Verdict : l'amélioration d'image n'améliore pas vraiment la
+        détection} sur ce protocole. Ce résultat est cohérent avec la
+        littérature : les réseaux modernes apprennent leurs propres
+        normalisations et sont déjà robustes à la dominante bleue ; un
+        prétraitement agressif retire de l'information plutôt que d'en
+        ajouter.
+\end{enumerate}
+
+\section{Analyse qualitative (XAI)}
+\label{sec:xai}
+
+La figure~\ref{fig:preds} compare les prédictions des trois modèles sur les
+mêmes images de test.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{results/predictions_compare.png}
+  \caption{Mêmes images de test, colonnes : modèle brut / modèle CLAHE /
+  modèle balance des blancs.}
+  \label{fig:preds}
+\end{figure}
+
+Points observés :
+
+\begin{itemize}
+  \item les détections de \texttt{plastic} (bouteilles, sacs) sont stables
+        quelle que soit la variante ;
+  \item la CLAHE fait ressortir des détails sur les images sombres :
+        quelques déchets de fond supplémentaires sont détectés, cohérent avec
+        le rappel plus élevé ;
+  \item la balance des blancs « pâlit » les scènes : certaines détections de
+        \texttt{fabric}/\texttt{rubber} disparaissent, cohérent avec la
+        baisse de recall ;
+  \item les erreurs restantes sont majoritairement des fonds confondus avec
+        des déchets et des objets partiels, quel que soit le prétraitement.
+\end{itemize}
+
+Les matrices de confusion normalisées des trois runs figurent dans le dépôt,
+sous \path{results/<variante>/} (fichier
+\texttt{confusion\_matrix\_normalized.png}).
+
+% ============================================================
+\chapter{Bonus : généralisation sur un jeu externe}
+\label{chap:bonus}
+
+\section{Le jeu annoncé est inexploitable}
+
+Le jeu proposé comme troisième jeu (UW-Garbage-Debris
+\cite{kaggle_uwgd}) a été téléchargé puis vérifié par empreinte MD5 : il est
+\textbf{intégralement contenu dans notre dataset fusionné} --- 3~628/3~628
+images d'entraînement, 1~001/1~001 de validation et 501/501 de test
+identiques (même export Roboflow). L'utiliser reviendrait à retester sur nos
+propres données.
+
+\section{Jeu retenu : \texttt{shivamb/underwater-trash-detection}}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Jeu externe utilisé pour le bonus.}
+  \label{tab:bonusdata}
+  \begin{tabular}{lp{0.58\linewidth}}
+    \toprule
+    Élément & Détail \\
+    \midrule
+    Source & Kaggle \texttt{shivamb/underwater-trash-detection} (2021),
+            probablement le jeu Trash-ICRA19 \cite{kaggle_shivamb} \\
+    Contenu & 7~684 images de vidéos ROV (480$\times$360), classes
+            \texttt{bio} / \texttt{plastic} / \texttt{rov} \\
+    Conversion & seule \texttt{plastic} (leur indice 0, qui correspond aussi
+            à notre classe 0) est conservée ; \texttt{bio} et \texttt{rov}
+            deviennent du fond \\
+    Test utilisé & 1~144 images, \textbf{937 boîtes plastic}, 286 images
+            sans déchet \\
+    Indépendance & empreinte MD5 : 7 images sur 1~144 (0,6\,\%) partagées
+            avec notre dataset ; conventions de nommage distinctes
+            (\texttt{tc\_vid\_*} contre \texttt{bio*/obj*}) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Le protocole est identique à l'étude principale : chaque modèle est évalué
+sur la variante correspondante du jeu externe.
+
+\section{Résultats}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Généralisation sur le jeu externe (1~144 images, classe
+  \texttt{plastic}).}
+  \label{tab:bonus}
+  \begin{tabular}{lcccc}
+    \toprule
+    Variante & mAP50 & mAP50-95 & Precision & Recall \\
+    \midrule
+    brut               & 0,5103 & 0,1927 & 0,6480 & 0,4653 \\
+    CLAHE              & 0,5432 & 0,2168 & 0,6609 & 0,4950 \\
+    balance des blancs & \textbf{0,5672} & \textbf{0,2235}
+                       & \textbf{0,6676} & \textbf{0,5080} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Analyse}
+\label{sec:bonusanalysis}
+
+\begin{enumerate}
+  \item \textbf{Chute absolue attendue} : 0,67 $\rightarrow$ 0,51--0,57 en
+        mAP50. Le décalage de domaine est réel (caméra ROV, résolution
+        faible, taxonomie réduite à une classe).
+  \item \textbf{Le classement s'inverse} : sur ce jeu externe, la balance
+        des blancs est la meilleure variante (+5,7 points de mAP50 sur le
+        brut) alors qu'elle était la moins bonne sur notre test interne
+        ($-2$ points). La CLAHE passe aussi de « neutre » à +3,3 points.
+  \item \textbf{Interprétation} : les modèles entraînés sur images
+        améliorées transfèrent mieux vers un domaine plus dégradé et dominé
+        par le bleu ; sur notre test, proche de la distribution
+        d'entraînement, l'avantage disparaît. L'effet du prétraitement dépend
+        du décalage entre entraînement et déploiement.
+\end{enumerate}
+
+Limites du bonus : une seule classe évaluée, images de vidéo corrélées,
+échantillon de 1~144 images, et une parenté possible des sources ROV
+publiques malgré les vérifications d'indépendance.
+
+% ============================================================
+\chapter{Limites et perspectives}
+\label{chap:limits}
+
+\begin{itemize}
+  \item Le test principal ne porte que sur UPP ; le bonus ouvre un jeu
+        externe mais sur une seule classe --- étendre à 7 classes demanderait
+        un jeu externe annoté en matière.
+  \item Une seule seed : les écarts inférieurs à 1 point ne sont pas séparés
+        du bruit d'entraînement ; une moyenne sur 3 seeds rendrait la
+        conclusion plus solide.
+  \item Seuls deux prétraitements classiques ont été testés ; une approche
+        apprise (autoencodeur de dégradation, réseau de restauration) pourrait
+        changer la donne.
+  \item Le modèle est léger (YOLOv8n) : une version plus grande (s/m)
+        pourrait exploiter davantage le prétraitement.
+\end{itemize}
+
+% ============================================================
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+
+Une chaîne complète de détection de déchets marins a été construite : fusion
+de deux datasets publics, 7 classes de matière, YOLOv8n entraîné trois fois
+dans des conditions strictement comparables (même seed, mêmes
+hyperparamètres) sur images brutes, CLAHE et balance des blancs, avec une
+analyse quantitative, par classe et qualitative.
+
+\textbf{Réponse à la question posée :} sur notre protocole, l'amélioration
+d'image n'améliore pas vraiment la détection automatique des déchets. La
+CLAHE est neutre ($\pm 0,1$ point de mAP50), la balance des blancs est
+négative ($-2$ points), bien que certaines classes y gagnent. Le prétraitement
+n'est pas un bonus gratuit : il déplace les performances d'une classe à
+l'autre sans améliorer le global.
+
+\textbf{Le bonus nuance ce verdict} : sur un jeu externe plus dégradé, le
+classement s'inverse et les deux prétraitements deviennent favorables --- la
+valeur du prétraitement dépend du décalage de domaine attendu en
+déploiement. Cette conclusion, impossible à obtenir sans le test externe,
+illustre l'importance d'évaluer hors distribution.
+
+\textbf{Perspectives :} moyenne sur plusieurs seeds, jeu externe annoté en
+7 classes, modèles plus grands, prétraitement appris.
+
+% ============================================================
+\begin{thebibliography}{9}
+
+\bibitem{trashcan}
+J.~Hong, M.~Fulton, and J.~Sattar.
+\newblock TrashCan: A semantically-segmented dataset towards visual
+  detection of marine debris.
+\newblock \emph{arXiv:2007.08097}, 2020.
+
+\bibitem{kaggle_trashcan}
+mexwell.
+\newblock TrashCan 1.0 (dataset Kaggle).
+\newblock \url{https://www.kaggle.com/datasets/mexwell/trashcan-1-0}, 2024.
+
+\bibitem{kaggle_upp}
+arnavs19.
+\newblock Underwater Plastic Pollution Detection (dataset Kaggle).
+\newblock \url{https://www.kaggle.com/datasets/arnavs19/underwater-plastic-pollution-detection},
+  2024.
+
+\bibitem{kaggle_shivamb}
+shivamb.
+\newblock Underwater Trash Detection (dataset Kaggle).
+\newblock \url{https://www.kaggle.com/datasets/shivamb/underwater-trash-detection},
+  2021.
+
+\bibitem{kaggle_uwgd}
+siddharth2305ego.
+\newblock UW\_Garbage\_Debris\_Dataset (dataset Kaggle).
+\newblock \url{https://www.kaggle.com/datasets/siddharth2305ego/underwater-garbagedebris},
+  2023.
+
+\bibitem{ultralytics}
+G.~Jocher, A.~Chaurasia, and J.~Qiu.
+\newblock Ultralytics YOLO.
+\newblock \url{https://github.com/ultralytics/ultralytics}, 2023.
+
+\bibitem{yolo}
+J.~Redmon, S.~Divvala, R.~Girshick, and A.~Farhadi.
+\newblock You only look once: Unified, real-time object detection.
+\newblock In \emph{CVPR}, pages 779--788, 2016.
+
+\bibitem{clahe}
+K.~Zuiderveld.
+\newblock Contrast limited adaptive histogram equalization.
+\newblock In \emph{Graphics Gems IV}, pages 474--485. Academic Press, 1994.
+
+\bibitem{grayworld}
+G.~Buchsbaum.
+\newblock A computational model for the measurement of visual color.
+\newblock \emph{Proceedings of the IEEE}, 68(8):771--785, 1980.
+
+\end{thebibliography}
+
+\end{document}
