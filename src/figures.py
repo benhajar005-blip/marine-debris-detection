@@ -32,7 +32,7 @@ def main() -> None:
         ax.bar([p + (i - 1) * w for p in x], vals, w, label=LABELS[v], color=COLORS[v])
     ax.set_xticks(list(x))
     ax.set_xticklabels([l for _, l in METRICS])
-    ax.set_ylim(0.5, 0.75)
+    ax.set_ylim(0.35, 0.75)
     ax.set_title("Jeu de test (501 images)")
     ax.legend(fontsize=8)
     ax.grid(axis="y", alpha=0.3)
